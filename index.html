@@ -1,0 +1,564 @@
+```html
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tra Cứu & Xuất Thời Khóa Biểu</title>
+    <!-- Sử dụng Tailwind CSS cho giao diện -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Thư viện SheetJS để đọc và xuất file Excel -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <!-- Thư viện html2canvas để xuất ảnh PNG -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        .table-container::-webkit-scrollbar { height: 8px; }
+        .table-container::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 4px; }
+        .loading-overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.8); z-index: 50; justify-content: center; align-items: center;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans text-gray-800">
+
+    <div class="loading-overlay" id="loading">
+        <div class="text-xl font-semibold text-blue-600 animate-pulse">Đang đồng bộ và xử lý dữ liệu...</div>
+    </div>
+
+    <div class="max-w-6xl mx-auto p-4 md:p-6">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-blue-700 mb-2">Hệ Thống Tra Cứu Thời Khóa Biểu</h1>
+            <p class="text-gray-500">Hỗ trợ tra cứu và xuất TKB (Excel, Ảnh PNG) cho cả Học sinh và Giáo viên</p>
+        </header>
+
+        <!-- Main Content -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            
+            <!-- Cột trái: Form nhập liệu -->
+            <div class="bg-white p-6 rounded-xl shadow-md border border-gray-100 md:col-span-1 h-fit">
+                
+                <div class="mb-6">
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">
+                        Bước 1: Tải lên file Excel <br>
+                        <span class="text-xs text-red-500 font-normal italic">(Có thể bôi đen chọn nhiều file K10, K11, K12 cùng lúc)</span>
+                    </label>
+                    <input type="file" id="excel-file" accept=".xlsx, .xls, .csv" multiple class="block w-full text-sm text-gray-500
+                        file:mr-4 file:py-2 file:px-4
+                        file:rounded-md file:border-0
+                        file:text-sm file:font-semibold
+                        file:bg-blue-50 file:text-blue-700
+                        hover:file:bg-blue-100 cursor-pointer
+                        border border-gray-300 rounded-md
+                    "/>
+                    <div class="mt-2 text-xs text-gray-500 flex justify-between items-center">
+                        <span id="file-status">Chưa chọn file nào</span>
+                        <button onclick="downloadSample()" class="text-blue-600 hover:underline">Tải file mẫu</button>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">Chế độ tra cứu:</label>
+                    <div class="flex space-x-4">
+                        <label class="flex items-center cursor-pointer">
+                            <input type="radio" name="searchMode" value="class" checked class="mr-2 text-blue-600 focus:ring-blue-500 w-4 h-4">
+                            <span class="text-sm">Theo Lớp</span>
+                        </label>
+                        <label class="flex items-center cursor-pointer">
+                            <input type="radio" name="searchMode" value="teacher" class="mr-2 text-blue-600 focus:ring-blue-500 w-4 h-4">
+                            <span class="text-sm">Theo Giáo viên</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mb-6">
+                    <label id="step2-label" class="block text-sm font-semibold text-gray-700 mb-2">Bước 2: Nhập tên Lớp</label>
+                    <input type="text" id="keyword-input" list="suggestions-list" autocomplete="off" placeholder="VD: A1, B2, C10..." class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                    <datalist id="suggestions-list"></datalist>
+                    
+                    <div id="available-classes-container" class="mt-2 text-xs text-gray-500 hidden">
+                        <strong>Lớp có sẵn:</strong> <span id="classes-list"></span>
+                    </div>
+                    <div id="available-teachers-container" class="mt-2 text-xs text-gray-500 hidden">
+                        <strong>Giáo viên có sẵn:</strong> <span id="teachers-list"></span>
+                    </div>
+                </div>
+
+                <button onclick="searchSchedule()" class="w-full bg-blue-600 text-white font-bold py-2 px-4 rounded-md hover:bg-blue-700 transition duration-200 shadow-md">
+                    Tra Cứu / Xem TKB
+                </button>
+
+                <!-- Khu vực thông báo -->
+                <div id="message-box" class="mt-4 hidden p-3 rounded-md text-sm text-center"></div>
+            </div>
+
+            <!-- Cột phải: Hiển thị bảng TKB -->
+            <div class="bg-white p-0 md:p-6 rounded-xl shadow-md border border-gray-100 md:col-span-2 overflow-hidden flex flex-col">
+                <div class="p-4 md:p-0 flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-3">
+                    <h2 class="text-xl font-bold text-gray-800" id="schedule-title">Thời Khóa Biểu</h2>
+                    
+                    <div id="action-buttons" class="hidden flex space-x-2">
+                        <button onclick="exportToPNG()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-md text-sm font-semibold transition-colors flex items-center">
+                            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                            Lưu Ảnh PNG
+                        </button>
+                        <button onclick="exportToExcel()" class="bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-md text-sm font-semibold transition-colors flex items-center">
+                            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                            Xuất Excel
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="table-container overflow-x-auto flex-1">
+                    <table id="schedule-table" class="w-full border-collapse min-w-[800px] bg-white">
+                        <thead>
+                            <tr class="bg-blue-600 text-white">
+                                <th class="border border-blue-700 p-2 w-16 text-center">Buổi</th>
+                                <th class="border border-blue-700 p-2 w-16 text-center">Tiết</th>
+                                <th class="border border-blue-700 p-2 w-1/6 text-center">Thứ 2</th>
+                                <th class="border border-blue-700 p-2 w-1/6 text-center">Thứ 3</th>
+                                <th class="border border-blue-700 p-2 w-1/6 text-center">Thứ 4</th>
+                                <th class="border border-blue-700 p-2 w-1/6 text-center">Thứ 5</th>
+                                <th class="border border-blue-700 p-2 w-1/6 text-center">Thứ 6</th>
+                                <th class="border border-blue-700 p-2 w-1/6 text-center">Thứ 7</th>
+                            </tr>
+                        </thead>
+                        <tbody id="schedule-body">
+                            <tr>
+                                <td colspan="8" class="text-center p-8 text-gray-400 italic">
+                                    Vui lòng tải file và tra cứu để xem TKB
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Cơ sở dữ liệu nội bộ gom chung tất cả các file tải lên
+        let allScheduleData = []; 
+        let availableClasses = []; 
+        let availableTeachers = []; 
+
+        // Hàm bỏ dấu Tiếng Việt giúp tìm kiếm sai lỗi chính tả vẫn ra kết quả
+        function removeVietnameseTones(str) {
+            str = str.replace(/à|á|ạ|ả|ã|â|ầ|ấ|ậ|ẩ|ẫ|ă|ằ|ắ|ặ|ẳ|ẵ/g, "a");
+            str = str.replace(/è|é|ẹ|ẻ|ẽ|ê|ề|ế|ệ|ể|ễ/g, "e");
+            str = str.replace(/ì|í|ị|ỉ|ĩ/g, "i");
+            str = str.replace(/ò|ó|ọ|ỏ|õ|ô|ồ|ố|ộ|ổ|ỗ|ơ|ờ|ớ|ợ|ở|ỡ/g, "o");
+            str = str.replace(/ù|ú|ụ|ủ|ũ|ư|ừ|ứ|ự|ử|ữ/g, "u");
+            str = str.replace(/ỳ|ý|ỵ|ỷ|ỹ/g, "y");
+            str = str.replace(/đ/g, "d");
+            str = str.replace(/À|Á|Ạ|Ả|Ã|Â|Ầ|Ấ|Ậ|Ẩ|Ẫ|Ă|Ằ|Ắ|Ặ|Ẳ|Ẵ/g, "A");
+            str = str.replace(/È|É|Ẹ|Ẻ|Ẽ|Ê|Ề|Ế|Ệ|Ể|Ễ/g, "E");
+            str = str.replace(/Ì|Í|Ị|Ỉ|Ĩ/g, "I");
+            str = str.replace(/Ò|Ó|Ọ|Ỏ|Õ|Ô|Ồ|Ố|Ộ|Ổ|Ỗ|Ơ|Ờ|Ớ|Ợ|Ở|Ỡ/g, "O");
+            str = str.replace(/Ù|Ú|Ụ|Ủ|Ũ|Ư|Ừ|Ứ|Ự|Ử|Ữ/g, "U");
+            str = str.replace(/Ỳ|Ý|Ỵ|Ỷ|Ỹ/g, "Y");
+            str = str.replace(/Đ/g, "D");
+            return str;
+        }
+
+        function updateDatalist() {
+            const datalist = document.getElementById('suggestions-list');
+            datalist.innerHTML = '';
+            const mode = document.querySelector('input[name="searchMode"]:checked').value;
+            const items = mode === 'class' ? availableClasses : availableTeachers;
+            
+            items.forEach(item => {
+                const option = document.createElement('option');
+                option.value = item;
+                datalist.appendChild(option);
+            });
+        }
+
+        document.querySelectorAll('input[name="searchMode"]').forEach(radio => {
+            radio.addEventListener('change', function() {
+                const mode = this.value;
+                const inputField = document.getElementById('keyword-input');
+                const step2Label = document.getElementById('step2-label');
+                
+                inputField.value = ''; 
+
+                if (mode === 'class') {
+                    step2Label.innerText = "Bước 2: Nhập tên Lớp";
+                    inputField.placeholder = "VD: A1, B2, C10...";
+                    document.getElementById('available-classes-container').classList.remove('hidden');
+                    document.getElementById('available-teachers-container').classList.add('hidden');
+                } else {
+                    step2Label.innerText = "Bước 2: Nhập tên Giáo viên (Gõ không dấu cũng được)";
+                    inputField.placeholder = "VD: Hien, Tuan, TrangT...";
+                    document.getElementById('available-classes-container').classList.add('hidden');
+                    if(availableTeachers.length > 0) {
+                        document.getElementById('available-teachers-container').classList.remove('hidden');
+                    }
+                }
+                updateDatalist(); 
+            });
+        });
+
+        // Hàm đọc file dạng Promise để hỗ trợ đọc nhiều file
+        function readFileAsArrayBuffer(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = e => resolve(e.target.result);
+                reader.onerror = e => reject(e);
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // --- XỬ LÝ TẢI LÊN NHIỀU FILE CÙNG LÚC ---
+        document.getElementById('excel-file').addEventListener('change', async function(e) {
+            const files = e.target.files;
+            if (!files || files.length === 0) return;
+
+            document.getElementById('file-status').innerText = `Đã tải lên ${files.length} file`;
+            showLoading(true);
+
+            // Làm sạch CSDL nội bộ
+            allScheduleData = [];
+            availableClasses = [];
+            let teacherSet = new Set();
+
+            try {
+                // Đọc tuần tự tất cả các file tải lên
+                for (let file of files) {
+                    const data = await readFileAsArrayBuffer(file);
+                    const workbook = XLSX.read(data, {type: 'array'});
+                    const sheetData = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: "" });
+                    
+                    let localHeaderIndex = -1;
+                    let localHeaders = [];
+                    
+                    // Quét Header
+                    for (let i = 0; i < sheetData.length; i++) {
+                        let row = sheetData[i];
+                        if (row && row.length > 1) {
+                            let col2 = String(row[1]).trim().toUpperCase();
+                            if (col2 === 'TIẾT' || col2 === 'TIET') {
+                                localHeaderIndex = i;
+                                localHeaders = row.map(h => String(h).trim().toUpperCase());
+                                for(let c = 2; c < localHeaders.length; c++) {
+                                    if(localHeaders[c] && !availableClasses.includes(localHeaders[c])) {
+                                        availableClasses.push(localHeaders[c]);
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    }
+
+                    // Build CSDL nội bộ
+                    if (localHeaderIndex !== -1) {
+                        let currentThuBuoi = "";
+                        for (let i = localHeaderIndex + 1; i < sheetData.length; i++) {
+                            let row = sheetData[i];
+                            if (!row || row.length === 0) continue;
+
+                            let rawThuBuoi = String(row[0] || "").trim().toUpperCase();
+                            if (rawThuBuoi) currentThuBuoi = rawThuBuoi;
+
+                            let tiet = parseInt(String(row[1] || "").trim());
+                            if (isNaN(tiet) || tiet < 1 || tiet > 5) continue;
+
+                            let { thu, buoi } = parseThuBuoi(currentThuBuoi);
+
+                            for(let c = 2; c < localHeaders.length; c++) {
+                                let cellData = String(row[c] || "").trim();
+                                if (!cellData) continue;
+                                
+                                let lop = localHeaders[c];
+                                let { mon, extra } = parseCellData(cellData);
+                                let gv = extra;
+                                
+                                if (gv) teacherSet.add(gv);
+
+                                allScheduleData.push({ thu, buoi, tiet, lop, mon, gv });
+                            }
+                        }
+                    }
+                }
+
+                if (allScheduleData.length === 0) {
+                    showMessage('Không tìm thấy cấu trúc TKB hợp lệ trong các file.', 'error');
+                } else {
+                    availableTeachers = Array.from(teacherSet).sort();
+                    showMessage(`Xử lý thành công. Tổng cộng ${availableClasses.length} lớp và ${availableTeachers.length} giáo viên.`, 'success');
+                    
+                    document.getElementById('classes-list').innerText = availableClasses.join(', ');
+                    document.getElementById('teachers-list').innerText = availableTeachers.join(', ');
+                    
+                    updateDatalist();
+
+                    const mode = document.querySelector('input[name="searchMode"]:checked').value;
+                    if(mode === 'class') document.getElementById('available-classes-container').classList.remove('hidden');
+                    else document.getElementById('available-teachers-container').classList.remove('hidden');
+
+                    document.getElementById('schedule-body').innerHTML = `
+                        <tr>
+                            <td colspan="8" class="text-center p-8 text-gray-500 italic">
+                                Dữ liệu đã sẵn sàng. Hãy nhập từ khóa để xem.
+                            </td>
+                        </tr>`;
+                    document.getElementById('action-buttons').classList.add('hidden');
+                }
+            } catch (error) {
+                showMessage('Lỗi khi đọc file. Vui lòng kiểm tra lại định dạng.', 'error');
+                console.error(error);
+            } finally {
+                showLoading(false);
+            }
+        });
+
+        // --- TRA CỨU THÔNG MINH ---
+        function searchSchedule() {
+            const rawKeyword = document.getElementById('keyword-input').value.trim();
+            if (allScheduleData.length === 0) {
+                showMessage('Vui lòng tải lên file Excel trước.', 'error');
+                return;
+            }
+            if (!rawKeyword) {
+                showMessage('Vui lòng nhập từ khóa tra cứu.', 'error');
+                return;
+            }
+
+            let searchMode = document.querySelector('input[name="searchMode"]:checked').value;
+            const normalizedKeyword = removeVietnameseTones(rawKeyword.toUpperCase());
+
+            // Tự động nhận diện nếu người dùng quên gạt nút chọn chế độ (Auto-switch mode)
+            const isClassMatch = availableClasses.some(c => removeVietnameseTones(c.toUpperCase()) === normalizedKeyword);
+            const isTeacherMatch = availableTeachers.some(t => removeVietnameseTones(t.toUpperCase()).includes(normalizedKeyword));
+
+            if (searchMode === 'class' && !isClassMatch && isTeacherMatch) {
+                document.querySelector('input[value="teacher"]').checked = true;
+                searchMode = 'teacher';
+                document.querySelector('input[value="teacher"]').dispatchEvent(new Event('change'));
+            } else if (searchMode === 'teacher' && !isTeacherMatch && isClassMatch) {
+                document.querySelector('input[value="class"]').checked = true;
+                searchMode = 'class';
+                document.querySelector('input[value="class"]').dispatchEvent(new Event('change'));
+            }
+
+            if (searchMode === 'class') {
+                searchClassSchedule(rawKeyword);
+            } else {
+                searchTeacherSchedule(rawKeyword);
+            }
+        }
+
+        function searchClassSchedule(keyword) {
+            const normalizedKeyword = removeVietnameseTones(keyword.toUpperCase());
+            
+            // Tìm chính xác hoặc gần đúng
+            let matchedClass = availableClasses.find(c => c.toUpperCase() === keyword.toUpperCase());
+            if (!matchedClass) matchedClass = availableClasses.find(c => removeVietnameseTones(c.toUpperCase()).includes(normalizedKeyword));
+
+            if (!matchedClass) {
+                showMessage(`Không tìm thấy lớp nào khớp với "${keyword}".`, 'error');
+                renderEmptyTable();
+                return;
+            }
+
+            const classData = allScheduleData.filter(d => d.lop === matchedClass);
+            const scheduleMap = initializeScheduleMap();
+
+            classData.forEach(d => {
+                scheduleMap[d.buoi][d.tiet][d.thu] = { title: d.mon, subtitle: d.gv ? `GV: ${d.gv}` : '' };
+            });
+
+            showMessage(`Thời khóa biểu Lớp ${matchedClass}.`, 'success');
+            document.getElementById('schedule-title').innerText = `TKB Lớp ${matchedClass}`;
+            document.getElementById('action-buttons').classList.remove('hidden');
+            renderTable(scheduleMap);
+        }
+
+        function searchTeacherSchedule(keyword) {
+            const normalizedKeyword = removeVietnameseTones(keyword.toUpperCase());
+            
+            // Tìm giáo viên, ưu tiên tìm chính xác trước, không thì tìm chuỗi gần giống
+            let matchedTeacher = availableTeachers.find(t => t.toUpperCase() === keyword.toUpperCase());
+            if (!matchedTeacher) matchedTeacher = availableTeachers.find(t => removeVietnameseTones(t.toUpperCase()).includes(normalizedKeyword));
+
+            if (!matchedTeacher) {
+                showMessage(`Không tìm thấy Giáo viên nào khớp với "${keyword}".`, 'error');
+                renderEmptyTable();
+                return;
+            }
+
+            const teacherData = allScheduleData.filter(d => d.gv === matchedTeacher);
+            const scheduleMap = initializeScheduleMap();
+
+            // Nhóm dữ liệu: Vì giáo viên quan tâm tới việc mình dạy lớp nào, nên Title sẽ là LỚP
+            teacherData.forEach(d => {
+                let cell = scheduleMap[d.buoi][d.tiet][d.thu];
+                if (!cell.classes) {
+                    cell.classes = [d.lop];
+                    cell.subjects = [d.mon];
+                } else {
+                    if (!cell.classes.includes(d.lop)) cell.classes.push(d.lop);
+                    if (!cell.subjects.includes(d.mon)) cell.subjects.push(d.mon);
+                }
+                
+                // Hiển thị Danh sách các lớp dạy ra trước
+                cell.title = `Lớp: ${cell.classes.join(', ')}`;
+                cell.subtitle = cell.subjects.join(', ');
+            });
+
+            showMessage(`Đã tải thời khóa biểu của Giáo viên ${matchedTeacher}.`, 'success');
+            document.getElementById('schedule-title').innerText = `TKB Giáo viên: ${matchedTeacher}`;
+            document.getElementById('action-buttons').classList.remove('hidden');
+            renderTable(scheduleMap, true); // true để đánh dấu format in đậm kiểu giáo viên
+        }
+
+        // --- Core Utility Functions ---
+        function initializeScheduleMap() {
+            return {
+                'Sáng': { 1: {}, 2: {}, 3: {}, 4: {}, 5: {} },
+                'Chiều': { 1: {}, 2: {}, 3: {}, 4: {}, 5: {} }
+            };
+        }
+
+        function parseThuBuoi(rawStr) {
+            let thu = 2; let buoi = 'Sáng';
+            const matchTB = rawStr.match(/(\d)([SC])/);
+            if (matchTB) {
+                thu = parseInt(matchTB[1]);
+                buoi = matchTB[2] === 'C' ? 'Chiều' : 'Sáng';
+            } else {
+                if (rawStr.includes('C')) buoi = 'Chiều';
+                let tMatch = rawStr.match(/\d/);
+                if (tMatch) thu = parseInt(tMatch[0]);
+            }
+            return { thu, buoi };
+        }
+
+        function parseCellData(cellData) {
+            let mon = cellData; let extra = "";
+            let splitIdx = cellData.lastIndexOf('-');
+            if (splitIdx !== -1) {
+                mon = cellData.substring(0, splitIdx).trim();
+                extra = cellData.substring(splitIdx + 1).trim();
+            }
+            return { mon, extra };
+        }
+
+        // --- Render UI ---
+        function renderTable(scheduleMap, isTeacherMode = false) {
+            const tbody = document.getElementById('schedule-body');
+            tbody.innerHTML = '';
+            drawSession(tbody, 'Sáng', scheduleMap['Sáng'], 'bg-blue-50', isTeacherMode);
+            tbody.innerHTML += `<tr class="bg-gray-200"><td colspan="8" class="h-2"></td></tr>`;
+            drawSession(tbody, 'Chiều', scheduleMap['Chiều'], 'bg-orange-50', isTeacherMode);
+        }
+
+        function drawSession(tbody, sessionName, sessionData, bgColorClass, isTeacherMode) {
+            for (let tiet = 1; tiet <= 5; tiet++) {
+                let tr = document.createElement('tr');
+                tr.className = `border-b border-gray-200 hover:bg-gray-100 transition-colors ${tiet % 2 === 0 ? 'bg-white' : bgColorClass}`;
+                
+                if (tiet === 1) {
+                    let tdBuoi = document.createElement('td');
+                    tdBuoi.rowSpan = 5;
+                    tdBuoi.className = "border border-gray-300 p-2 text-center font-bold text-gray-700 align-middle writing-vertical-lr transform rotate-180";
+                    tdBuoi.style.writingMode = "vertical-rl";
+                    tdBuoi.innerText = sessionName;
+                    tr.appendChild(tdBuoi);
+                }
+
+                let tdTiet = document.createElement('td');
+                tdTiet.className = "border border-gray-300 p-2 text-center font-semibold text-gray-700";
+                tdTiet.innerText = tiet;
+                tr.appendChild(tdTiet);
+
+                for (let thu = 2; thu <= 7; thu++) {
+                    let td = document.createElement('td');
+                    td.className = "border border-gray-300 p-2 text-center align-middle";
+                    
+                    const cellData = sessionData[tiet][thu];
+                    if (cellData && cellData.title) {
+                        if(isTeacherMode) {
+                            // Đối với GV, Lớp sẽ to và màu đỏ nổi bật
+                            td.innerHTML = `
+                                <div class="font-bold text-red-600 text-base">${cellData.title}</div>
+                                ${cellData.subtitle ? `<div class="text-xs text-blue-800 font-medium mt-1">Môn: ${cellData.subtitle}</div>` : ''}
+                            `;
+                        } else {
+                            td.innerHTML = `
+                                <div class="font-bold text-blue-800">${cellData.title}</div>
+                                ${cellData.subtitle ? `<div class="text-xs text-red-600 font-medium mt-1">${cellData.subtitle}</div>` : ''}
+                            `;
+                        }
+                    }
+                    tr.appendChild(td);
+                }
+                tbody.appendChild(tr);
+            }
+        }
+
+        function renderEmptyTable() {
+            document.getElementById('schedule-body').innerHTML = `<tr><td colspan="8" class="text-center p-8 text-gray-400 italic">Không có dữ liệu hiển thị</td></tr>`;
+            document.getElementById('action-buttons').classList.add('hidden');
+            document.getElementById('schedule-title').innerText = "Thời Khóa Biểu";
+        }
+
+        function showMessage(text, type) {
+            const msgBox = document.getElementById('message-box');
+            msgBox.innerText = text;
+            msgBox.className = `mt-4 p-3 rounded-md text-sm text-center font-medium ${type === 'error' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`;
+            msgBox.classList.remove('hidden');
+            setTimeout(() => { msgBox.classList.add('hidden'); }, 4000);
+        }
+
+        function showLoading(show) {
+            document.getElementById('loading').style.display = show ? 'flex' : 'none';
+        }
+
+        // --- Chức năng Xuất Ảnh PNG ---
+        function exportToPNG() {
+            const tableContainer = document.getElementById("schedule-table");
+            showLoading(true);
+
+            html2canvas(tableContainer, {
+                scale: 3, 
+                backgroundColor: "#ffffff",
+                onclone: function (clonedDoc) {
+                    const clonedTable = clonedDoc.getElementById("schedule-table");
+                    clonedTable.style.width = "1200px";
+                    clonedTable.style.minWidth = "1200px";
+                    if(clonedTable.parentElement) clonedTable.parentElement.style.overflow = "visible";
+                }
+            }).then(canvas => {
+                showLoading(false);
+                const link = document.createElement('a');
+                link.download = `${document.getElementById("schedule-title").innerText}.png`;
+                link.href = canvas.toDataURL("image/png");
+                link.click();
+            }).catch(err => {
+                showLoading(false);
+                showMessage("Có lỗi xảy ra khi xuất Ảnh PNG", "error");
+            });
+        }
+
+        function exportToExcel() {
+            try {
+                const table = document.getElementById("schedule-table");
+                const wb = XLSX.utils.table_to_book(table, {sheet: "Thời Khoá Biểu"});
+                XLSX.writeFile(wb, `${document.getElementById("schedule-title").innerText}.xlsx`);
+            } catch (error) {
+                showMessage("Có lỗi xảy ra khi xuất Excel", "error");
+            }
+        }
+
+        document.getElementById('keyword-input').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') searchSchedule();
+        });
+    </script>
+</body>
+</html>
+
+
+```
